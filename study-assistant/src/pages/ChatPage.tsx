@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, AlertCircle } from "lucide-react";
 import { ChatHistorySidebar } from "@/components/chat/ChatHistorySidebar";
 import { MessageBubble, TypingIndicator } from "@/components/chat/MessageBubble";
 import { SuggestedPrompts, ChatInput } from "@/components/chat/ChatComposer";
@@ -10,20 +10,30 @@ import * as chatService from "@/services/chatService";
 import type { ChatMessage } from "@/types";
 
 export default function ChatPage() {
-  const { data: sessions, isLoading } = useChatSessions();
+  const { data: sessions, isLoading, refetch } = useChatSessions();
   const [searchParams] = useSearchParams();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isTyping, setIsTyping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const studyPackIdParam = searchParams.get("pack") || undefined;
+
   useEffect(() => {
-    if (!sessions || sessions.length === 0) return;
+    if (!sessions) return;
     const requested = searchParams.get("session");
-    const initial = requested && sessions.find((s) => s.id === requested) ? requested : sessions[0].id;
-    setActiveId(initial);
-    setMessages(sessions.find((s) => s.id === initial)?.messages || []);
-  }, [sessions, searchParams]);
+    if (requested && sessions.find((s) => s.id === requested)) {
+      setActiveId(requested);
+      setMessages(sessions.find((s) => s.id === requested)?.messages || []);
+    } else if (sessions.length > 0 && !studyPackIdParam) {
+      setActiveId(sessions[0].id);
+      setMessages(sessions[0].messages);
+    } else {
+      setActiveId(null);
+      setMessages([]);
+    }
+  }, [sessions, searchParams, studyPackIdParam]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -40,12 +50,21 @@ export default function ChatPage() {
   };
 
   const handleSend = async (text: string) => {
+    setError(null);
     const userMessage: ChatMessage = { id: `local-${Date.now()}`, role: "user", content: text, createdAt: new Date().toISOString() };
     setMessages((prev) => [...prev, userMessage]);
     setIsTyping(true);
-    const reply = await chatService.sendMessage(activeId || "new", text);
-    setIsTyping(false);
-    setMessages((prev) => [...prev, { id: reply.id, role: "assistant", content: reply.content, createdAt: new Date().toISOString() }]);
+    try {
+      const reply = await chatService.sendMessage(activeId ?? undefined, text, activeId ? undefined : studyPackIdParam);
+      setActiveId(reply.sessionId);
+      setMessages((prev) => [...prev, { id: reply.id, role: "assistant", content: reply.content, createdAt: new Date().toISOString() }]);
+      refetch();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setMessages((prev) => prev.slice(0, -1)); // roll back the optimistic user message
+    } finally {
+      setIsTyping(false);
+    }
   };
 
   return (
@@ -78,6 +97,12 @@ export default function ChatPage() {
             </>
           )}
         </div>
+
+        {error && (
+          <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-coral-100 px-3 py-2 text-sm text-coral-600 sm:mx-6">
+            <AlertCircle size={14} /> {error}
+          </div>
+        )}
 
         {messages.length > 0 && (
           <div className="border-t border-ink-100 px-4 pt-3 sm:px-6">

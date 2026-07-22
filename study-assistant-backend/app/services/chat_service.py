@@ -29,6 +29,11 @@ class ChatService:
         session = self.get_owned_session(session_id, user_id)
         return self.sessions.update(session, **kwargs)
 
+    def update_memory(self, session_id: uuid.UUID, user_id: uuid.UUID, memory: dict, merge: bool = True) -> ChatSession:
+        session = self.get_owned_session(session_id, user_id)
+        new_memory = {**session.memory, **memory} if merge else dict(memory)
+        return self.sessions.update(session, memory=new_memory)
+
     def delete_session(self, session_id: uuid.UUID, user_id: uuid.UUID) -> None:
         session = self.get_owned_session(session_id, user_id)
         self.sessions.delete(session)

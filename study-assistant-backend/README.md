@@ -122,7 +122,7 @@ bearer token. Full request/response schemas are in Swagger.
 | Favorites | `GET/POST /favorites`, `POST /favorites/toggle/{pack_id}`, `DELETE /favorites/{id}` |
 | Progress | `GET/POST /progress`, `PUT /progress/{pack_id}` (upsert), `DELETE /progress/{id}` |
 | Search History | `GET/POST /search-history`, `DELETE /search-history/{id}`, `DELETE /search-history` (clear) |
-| Chat History | `GET/POST /chat-sessions`, `GET/PUT/DELETE /chat-sessions/{id}`, `POST /chat-sessions/{id}/messages`, `DELETE /chat-sessions/messages/{id}` |
+| Chat History | `GET/POST /chat-sessions`, `GET/PUT/DELETE /chat-sessions/{id}`, `PATCH /chat-sessions/{id}/memory`, `POST /chat-sessions/{id}/messages`, `DELETE /chat-sessions/messages/{id}` |
 
 Every resource enforces ownership: a user can only read/write their own
 subjects, study packs, and everything nested under them (a 403 is returned
@@ -152,6 +152,21 @@ After changing a model in `app/models/`:
 alembic revision --autogenerate -m "describe the change"
 alembic upgrade head
 ```
+
+## Running the tests
+
+```bash
+pip install -r requirements.txt   # includes pytest
+pytest
+```
+
+31 tests against an isolated in-memory SQLite database (created fresh per
+test, no PostgreSQL required to run the suite) — auth (register/login/
+refresh rotation/logout revocation), subjects and study packs CRUD, cascading
+deletes, ownership enforcement (a second user gets 403/404 on another user's
+resources), and the persisted chat-session memory endpoint (including a test
+that writes memory in one request and reads it back in a completely separate
+one, the same way an AI service restart would).
 
 ## Notes
 

@@ -7,7 +7,7 @@ from app.controllers import chat_controller
 from app.database.session import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
-from app.schemas.chat import ChatMessageCreate, ChatMessageOut, ChatSessionCreate, ChatSessionOut, ChatSessionUpdate
+from app.schemas.chat import ChatMessageCreate, ChatMessageOut, ChatSessionCreate, ChatSessionMemoryUpdate, ChatSessionOut, ChatSessionUpdate
 
 router = APIRouter(prefix="/chat-sessions", tags=["Chat History"])
 
@@ -40,6 +40,21 @@ def update_session(
     db: Session = Depends(get_db),
 ):
     return chat_controller.update_session(session_id, payload, current_user, db)
+
+
+@router.patch("/{session_id}/memory", response_model=ChatSessionOut)
+def update_memory(
+    session_id: uuid.UUID,
+    payload: ChatSessionMemoryUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Persists durable facts the AI agent has learned during this conversation
+    (e.g. skill level, topics already covered) so they survive an AI service
+    restart — this is the backing store for the AI module's session memory.
+    """
+    return chat_controller.update_memory(session_id, payload, current_user, db)
 
 
 @router.delete("/{session_id}", status_code=204)

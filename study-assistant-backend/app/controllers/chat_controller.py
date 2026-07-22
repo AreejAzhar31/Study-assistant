@@ -7,6 +7,7 @@ from app.schemas.chat import (
     ChatMessageCreate,
     ChatMessageOut,
     ChatSessionCreate,
+    ChatSessionMemoryUpdate,
     ChatSessionOut,
     ChatSessionUpdate,
 )
@@ -32,6 +33,12 @@ def create_session(payload: ChatSessionCreate, user: User, db: Session) -> ChatS
 def update_session(session_id: uuid.UUID, payload: ChatSessionUpdate, user: User, db: Session) -> ChatSessionOut:
     service = ChatService(db)
     session = service.update_session(session_id, user.id, **payload.model_dump(exclude_unset=True))
+    return ChatSessionOut.model_validate(session)
+
+
+def update_memory(session_id: uuid.UUID, payload: ChatSessionMemoryUpdate, user: User, db: Session) -> ChatSessionOut:
+    service = ChatService(db)
+    session = service.update_memory(session_id, user.id, payload.memory, payload.merge)
     return ChatSessionOut.model_validate(session)
 
 

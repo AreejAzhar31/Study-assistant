@@ -11,9 +11,13 @@ class Settings(BaseSettings):
     APP_NAME: str = "Study Assistant — AI Agent Service"
     API_V1_PREFIX: str = "/api/v1/ai"
 
-    # --- Provider keys (set these in .env — never commit real keys) ---
-    GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+   # --- Provider keys (set these in .env — never commit real keys) ---
+    # Originally spec'd with Gemini; swapped to Groq (LangChain-supported,
+    # OpenAI-compatible free tier) after hitting a zero-quota wall on a
+    # Gemini free-tier key. Nothing else in the pipeline changed — only
+    # which LLM the generation/chat services call.
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
     TAVILY_API_KEY: str = ""
 
     # --- Backend (Module 2) integration ---

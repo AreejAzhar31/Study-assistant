@@ -41,6 +41,6 @@ def root():
 def health():
     return {
         "status": "healthy",
-        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "groq_configured": bool(settings.GROQ_API_KEY),
         "tavily_configured": bool(settings.TAVILY_API_KEY),
     }
