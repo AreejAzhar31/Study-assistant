@@ -10,6 +10,7 @@ import LoginPage from "@/pages/LoginPage";
 import RegisterPage from "@/pages/RegisterPage";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 import DashboardPage from "@/pages/DashboardPage";
+import CreateStudyPackPage from "@/pages/CreateStudyPackPage";
 import StudyPackPage from "@/pages/StudyPackPage";
 import ChatPage from "@/pages/ChatPage";
 import FavoritesPage from "@/pages/FavoritesPage";
@@ -37,6 +38,7 @@ export default function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<AppShell />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/study-pack/new" element={<CreateStudyPackPage />} />
                   <Route path="/study-pack/:id" element={<StudyPackPage />} />
                   <Route path="/chat" element={<ChatPage />} />
                   <Route path="/favorites" element={<FavoritesPage />} />

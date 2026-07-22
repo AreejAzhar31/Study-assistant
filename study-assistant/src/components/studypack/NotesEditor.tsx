@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { RotateCcw, Save, X, Sparkles } from "lucide-react";
+import { RotateCcw, Save, X, Sparkles, AlertCircle } from "lucide-react";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
 import * as studyPackService from "@/services/studyPackService";
+import * as aiService from "@/services/aiService";
 
 export function NotesEditor({ studyPackId, initialNotes }: { studyPackId: string; initialNotes: string }) {
   const [notes, setNotes] = useState(initialNotes);
@@ -10,6 +11,7 @@ export function NotesEditor({ studyPackId, initialNotes }: { studyPackId: string
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const dirty = draft !== notes;
 
@@ -27,12 +29,20 @@ export function NotesEditor({ studyPackId, initialNotes }: { studyPackId: string
   };
 
   const handleRegenerate = async () => {
-    // Placeholder only — no AI logic. Backend will replace this call.
+    setError(null);
     setIsRegenerating(true);
-    const result = await studyPackService.regenerateNotes(studyPackId);
-    setDraft(result.notes);
-    setIsRegenerating(false);
-    setIsEditing(true);
+    try {
+      // The AI service re-runs its search -> extract -> Gemini pipeline and
+      // writes the combined result straight to the backend; we just refetch it.
+      await aiService.regenerate(studyPackId, "notes");
+      const updated = await studyPackService.getNote(studyPackId);
+      setNotes(updated);
+      setDraft(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't regenerate notes right now.");
+    } finally {
+      setIsRegenerating(false);
+    }
   };
 
   return (
@@ -44,11 +54,17 @@ export function NotesEditor({ studyPackId, initialNotes }: { studyPackId: string
         </Button>
       </div>
 
+      {error && (
+        <p className="mb-3 flex items-center gap-2 rounded-lg bg-coral-100 px-3 py-2 text-sm text-coral-600">
+          <AlertCircle size={14} /> {error}
+        </p>
+      )}
+
       {isEditing ? (
         <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={12} className="font-body" />
       ) : (
         <div className="cursor-text whitespace-pre-line text-sm leading-relaxed text-ink-700" onClick={() => setIsEditing(true)}>
-          {draft}
+          {draft || "No notes yet — click Regenerate to create some, or click here to write your own."}
         </div>
       )}
 

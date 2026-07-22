@@ -128,3 +128,30 @@ class ChatResponse(BaseModel):
     reply: str
     grounded: bool
     used_context_sections: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# File upload (file-read plugin)
+# ---------------------------------------------------------------------------
+
+
+class UploadTextOut(BaseModel):
+    filename: str
+    char_count: int
+    text: str
+
+
+# ---------------------------------------------------------------------------
+# Tool-call logging
+# ---------------------------------------------------------------------------
+
+
+class ToolLogEntry(BaseModel):
+    call_id: str
+    tool: str
+    started_at: str
+    finished_at: str | None = None
+    duration_ms: float | None = None
+    status: str
+    error: str | None = None
+    args: dict | None = None

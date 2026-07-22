@@ -1,6 +1,7 @@
 import { NavLink } from "react-router-dom";
 import { LayoutDashboard, MessageCircle, Star, History, Settings, BookOpenText, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/context/AuthContext";
 
 const navItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -11,6 +12,9 @@ const navItems = [
 ];
 
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
+  const streak = user?.studyStreak ?? 0;
+
   return (
     <>
       {open && <div className="fixed inset-0 z-30 bg-ink-950/40 md:hidden" onClick={onClose} />}
@@ -53,8 +57,12 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
         <div className="m-3 rounded-xl bg-teal-100 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-teal-600">Study streak</p>
-          <p className="mt-1 font-display text-2xl font-semibold text-ink-900">12 days 🔥</p>
-          <p className="mt-1 text-xs text-ink-600">Keep it going — study today to extend it.</p>
+          <p className="mt-1 font-display text-2xl font-semibold text-ink-900">
+            {streak} {streak === 1 ? "day" : "days"} {streak > 0 ? "🔥" : ""}
+          </p>
+          <p className="mt-1 text-xs text-ink-600">
+            {streak > 0 ? "Keep it going — study today to extend it." : "Study today to start your streak."}
+          </p>
         </div>
       </aside>
     </>

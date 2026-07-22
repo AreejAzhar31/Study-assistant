@@ -1,7 +1,8 @@
 import logging
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, File, Header, HTTPException, Query, UploadFile
 
+from app.core.tool_logging import get_recent_tool_calls
 from app.schemas.ai_schemas import (
     CheatSheetOut,
     ChatRequest,
@@ -13,10 +14,13 @@ from app.schemas.ai_schemas import (
     RegenerateRequest,
     SearchRequest,
     SearchResponse,
+    ToolLogEntry,
+    UploadTextOut,
 )
 from app.services import content_service
 from app.services.backend_client import BackendError
 from app.services.chat_service import send_message
+from app.services.file_reader_service import FileReadError, extract_text_from_upload
 from app.services.generation_service import GenerationError
 from app.services.pipeline_service import build_context_from_topic
 from app.services.search_service import SearchAgent
@@ -39,7 +43,7 @@ def _handle(fn, *args, **kwargs):
         return fn(*args, **kwargs)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (GenerationError, ValueError) as exc:
+    except (GenerationError, ValueError, FileReadError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except BackendError as exc:
         raise HTTPException(status_code=exc.status_code, detail=f"Backend error: {exc.detail}") from exc
@@ -104,3 +108,32 @@ def chat(payload: ChatRequest, authorization: str | None = Header(default=None))
     """
     token = _extract_token(authorization)
     return _handle(send_message, token, payload.session_id, payload.study_pack_id, payload.message)
+
+
+@router.post("/upload", response_model=UploadTextOut)
+async def upload_file(file: UploadFile = File(...)):
+    """
+    File-read plugin: extracts clean text from an uploaded .txt or .pdf file.
+    The returned text can be passed straight into generate-notes/-flashcards/
+    -cheatsheet as `source_text` to build a study pack from a document
+    instead of a web search.
+    """
+    content = await file.read()
+
+    def run():
+        text = extract_text_from_upload(file.filename or "upload", content)
+        return UploadTextOut(filename=file.filename or "upload", char_count=len(text), text=text)
+
+    return _handle(run)
+
+
+@router.get("/tool-logs", response_model=list[ToolLogEntry])
+def tool_logs(limit: int = Query(default=50, ge=1, le=500)):
+    """
+    Returns the most recent tool calls made by the agent (web search, page
+    extraction, Gemini generation calls, backend writes, file reads) with
+    timestamps and durations — the logging hook required by the module spec.
+    Also persisted to logs/tool_calls.log on disk, so history survives a
+    service restart.
+    """
+    return get_recent_tool_calls(limit)

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Uuid
 
@@ -17,6 +17,10 @@ class ChatSession(UUIDPKMixin, TimestampMixin, Base):
         Uuid(as_uuid=True), ForeignKey("study_packs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     title: Mapped[str] = mapped_column(String(200), default="New chat")
+    # Durable facts the AI agent has learned about this conversation (e.g.
+    # skill level, topics already covered) — persisted so it survives a
+    # restart of the AI service, unlike in-process memory.
+    memory: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     user: Mapped["User"] = relationship(back_populates="chat_sessions")
     study_pack: Mapped["StudyPack"] = relationship(back_populates="chat_sessions")

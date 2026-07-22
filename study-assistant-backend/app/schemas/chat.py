@@ -18,6 +18,16 @@ class ChatSessionUpdate(BaseModel):
     title: str | None = None
 
 
+class ChatSessionMemoryUpdate(BaseModel):
+    """
+    Merges (default) or replaces the session's durable fact memory. Merge is
+    a shallow dict update — the AI agent sends only the new/changed keys.
+    """
+
+    memory: dict = Field(default_factory=dict)
+    merge: bool = True
+
+
 class ChatMessageCreate(BaseModel):
     role: MessageRole
     content: str = Field(min_length=1)
@@ -38,4 +48,5 @@ class ChatSessionOut(IDTimestampMixin):
     user_id: UUID
     study_pack_id: UUID | None
     title: str
+    memory: dict = Field(default_factory=dict)
     messages: list[ChatMessageOut] = Field(default_factory=list)

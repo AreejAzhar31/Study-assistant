@@ -112,6 +112,36 @@ own behalf.
 | `POST /ai/generate-mcqs` | Bonus endpoint — MCQs with explanations (not persisted, see note below) |
 | `POST /ai/regenerate` | Re-runs the pipeline for one existing study pack artifact and replaces it |
 | `POST /ai/chat` | Study-pack-grounded chatbot with conversation memory |
+| `POST /ai/upload` | File-read plugin — extracts text from an uploaded `.txt`/`.pdf` file, returned as `source_text` for the generate-* endpoints |
+| `GET /ai/tool-logs` | Recent tool calls (search, extraction, Gemini calls, backend writes, file reads) with timestamps and durations |
+
+## Persisted session memory
+
+The chatbot doesn't just replay transcript — after each turn, a small Gemini
+call extracts durable facts worth remembering (skill level, topics already
+covered, stated preferences) and merges them into the chat session's
+`memory` field, **persisted in Postgres via the backend** (`PATCH
+/chat-sessions/{id}/memory`), not just held in this service's RAM. That means
+memory survives an AI service restart. Extraction is best-effort: if it fails
+or returns nothing new, the chat reply itself is unaffected.
+
+## Tool-call logging
+
+Every tool the agent uses — web search, page extraction, each Gemini
+generation call, file reads, and backend writes — is wrapped with a logging
+decorator (`app/core/tool_logging.py`) that records the tool name, arguments
+(with secrets like tokens/passwords redacted), start/end timestamps, and
+duration. Entries are written as JSON lines to `logs/tool_calls.log` (so they
+survive a restart) and are also queryable live via `GET /api/v1/ai/tool-logs`.
+
+## File-read plugin
+
+`app/services/file_reader_service.py` reads `.txt` (with encoding fallback)
+and `.pdf` (via `pypdf`, with a clear error if a PDF has no extractable text,
+e.g. a scanned document) files into plain text. `POST /api/v1/ai/upload`
+exposes this over the API; the frontend's **New study pack** page uses it to
+let a user build a study pack from an uploaded document instead of a topic
+search.
 
 ### Request shape for generate-* endpoints
 ```json
@@ -154,25 +184,30 @@ own between requests.
    so the source material feeding generation is already higher-quality than
    an open web search.
 
-## Testing note
+## Running the tests
 
-This module's live Gemini/Tavily calls could not be executed from the
-sandbox this was built in (its network egress allowlist doesn't include
-`generativelanguage.googleapis.com` or `api.tavily.com`). Instead, every
-piece was verified with mocked unit/integration tests exercising the real
-FastAPI routes end-to-end:
-- JSON parsing (including Gemini's occasional ` ```json ` code-fence wrapping)
-  and malformed-output error handling
-- The full `generate-notes` route with a mocked pipeline + Gemini call
-- `generate-flashcards` with `persist=true`, confirming cards are actually
-  written through `BackendClient`
-- `chat`, confirming study pack notes are correctly pulled into the Gemini
-  context, conversation history converts correctly, and the "no study pack
-  attached" case degrades safely instead of hallucinating
-- All 10 trusted/paid-domain filtering cases from the spec's source list
+```bash
+pip install -r requirements.txt   # includes pytest
+pytest
+```
 
-Run it against your real keys locally and it will behave the same way, minus
-the mocking — the code path exercised is identical.
+37 tests, all Gemini/Tavily/backend calls mocked — no API keys or running
+backend required. Covers: trusted-domain search filtering, the file-read
+plugin (`.txt`/`.pdf`, including a real generated blank PDF to test the
+no-extractable-text error path), Gemini JSON response parsing (including
+markdown-fence stripping and malformed-output handling), the tool-call
+logging hook (success/error/secret-redaction), full route-level integration
+tests for every endpoint including `generate-notes` end-to-end and
+`generate-flashcards` with `persist=true` actually writing through the
+backend client, and the chatbot's grounding + persisted-memory behavior
+(including that memory extraction failures never break the chat reply).
+
+This sandbox's network egress doesn't reach `generativelanguage.googleapis.com`
+or `api.tavily.com`, so the automated suite mocks those calls rather than
+hitting them live. Run the service against your own real keys (see Getting
+Started above) to exercise the exact same code paths end-to-end with real
+responses — the mocked tests exist to keep this fast and reproducible
+without needing live keys just to run `pytest`.
 
 ## Design choice: pipeline vs. shared DB models
 

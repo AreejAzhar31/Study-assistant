@@ -1,41 +1,88 @@
-import { mockDelay } from "./apiClient";
-import { chatSessions } from "@/mock/chats";
-import type { ApiStatus, ChatSession } from "@/types";
+import { aiClient, apiClient, extractErrorMessage } from "./apiClient";
+import type { ApiStatus, ChatMessage, ChatSession } from "@/types";
 
-/** PLACEHOLDER — replace with: return apiClient.get('/chats') */
-export async function getChatSessions(): Promise<ChatSession[]> {
-  await mockDelay(400);
-  return chatSessions;
+interface BackendChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
 }
 
-/** PLACEHOLDER — replace with: return apiClient.get(`/chats/${id}`) */
-export async function getChatSessionById(id: string): Promise<ChatSession | undefined> {
-  await mockDelay(300);
-  return chatSessions.find((c) => c.id === id);
+interface BackendChatSession {
+  id: string;
+  study_pack_id: string | null;
+  title: string;
+  memory: Record<string, unknown>;
+  updated_at: string;
+  messages: BackendChatMessage[];
 }
 
-/**
- * PLACEHOLDER — this UI-only module never calls an AI model. It exists purely
- * so the chat interface has a function to call while the backend/AI service
- * is being built. Replace with a streaming request to the AI backend.
- */
-export async function sendMessage(sessionId: string, content: string): Promise<{ id: string; content: string }> {
-  await mockDelay(900);
+function mapMessage(m: BackendChatMessage): ChatMessage {
+  return { id: m.id, role: m.role, content: m.content, createdAt: m.created_at };
+}
+
+function mapSession(s: BackendChatSession): ChatSession {
   return {
-    id: `msg-${Date.now()}`,
-    content: `This is a placeholder reply. Once connected, your message — "${content.slice(0, 40)}${content.length > 40 ? "…" : ""}" — will be answered by the AI backend for chat "${sessionId}".`,
+    id: s.id,
+    title: s.title,
+    studyPackId: s.study_pack_id ?? undefined,
+    messages: s.messages.map(mapMessage),
+    updatedAt: s.updated_at,
   };
 }
 
-const MOCK_STATUS: ApiStatus[] = [
-  { service: "Auth API", status: "operational", latencyMs: 84 },
-  { service: "Study Pack API", status: "operational", latencyMs: 121 },
-  { service: "AI Chat Service", status: "operational", latencyMs: 340 },
-  { service: "Flashcard Sync", status: "degraded", latencyMs: 610 },
-];
+export async function getChatSessions(): Promise<ChatSession[]> {
+  const { data } = await apiClient.get<BackendChatSession[]>("/chat-sessions", { params: { limit: 100 } });
+  return data.map(mapSession);
+}
 
-/** PLACEHOLDER — replace with: return apiClient.get('/status') */
+export async function getChatSessionById(id: string): Promise<ChatSession | undefined> {
+  try {
+    const { data } = await apiClient.get<BackendChatSession>(`/chat-sessions/${id}`);
+    return mapSession(data);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Sends a message to the AI service's grounded chatbot. The AI service
+ * persists both the user message and the assistant reply back to the
+ * backend itself, so no separate save call is needed here.
+ */
+export async function sendMessage(
+  sessionId: string | undefined,
+  content: string,
+  studyPackId?: string
+): Promise<{ id: string; content: string; sessionId: string }> {
+  try {
+    const { data } = await aiClient.post("/ai/chat", {
+      session_id: sessionId,
+      study_pack_id: studyPackId,
+      message: content,
+    });
+    return { id: `msg-${Date.now()}`, content: data.reply, sessionId: data.session_id };
+  } catch (error) {
+    throw new Error(extractErrorMessage(error, "The chatbot couldn't respond right now."));
+  }
+}
+
 export async function getApiStatus(): Promise<ApiStatus[]> {
-  await mockDelay(400);
-  return MOCK_STATUS;
+  const checks: Array<{ service: string; url: string }> = [
+    { service: "Backend API", url: `${apiClient.defaults.baseURL}/../health` },
+    { service: "AI Agent Service", url: `${aiClient.defaults.baseURL}/../health` },
+  ];
+
+  const results = await Promise.all(
+    checks.map(async ({ service, url }) => {
+      const start = performance.now();
+      try {
+        await fetch(url);
+        return { service, status: "operational" as const, latencyMs: Math.round(performance.now() - start) };
+      } catch {
+        return { service, status: "down" as const, latencyMs: 0 };
+      }
+    })
+  );
+  return results;
 }

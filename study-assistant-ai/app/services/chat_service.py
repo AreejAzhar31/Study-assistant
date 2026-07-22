@@ -1,12 +1,15 @@
+import json
 import logging
+import re
 from uuid import UUID
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.output_parsers import StrOutputParser
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_groq import ChatGroq
 
 from app.core.config import settings
-from app.prompts.templates import CHAT_PROMPT
+from app.core.tool_logging import log_tool_call
+from app.prompts.templates import CHAT_PROMPT, MEMORY_EXTRACTION_PROMPT
 from app.schemas.ai_schemas import ChatResponse
 from app.services.backend_client import BackendClient
 
@@ -69,6 +72,47 @@ def _build_history(session: dict) -> list:
     return history
 
 
+def _get_llm(temperature: float) -> ChatGroq:
+    if not settings.GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is not configured. Set it in your .env file — see .env.example.")
+    return ChatGroq(model=settings.GROQ_MODEL, api_key=settings.GROQ_API_KEY, temperature=temperature)
+
+
+def _get_json_llm(temperature: float) -> ChatGroq:
+    """Same as _get_llm, but forces strict JSON output — used only for memory extraction."""
+    if not settings.GROQ_API_KEY:
+        raise RuntimeError("GROQ_API_KEY is not configured. Set it in your .env file — see .env.example.")
+    return ChatGroq(
+        model=settings.GROQ_MODEL,
+        api_key=settings.GROQ_API_KEY,
+        temperature=temperature,
+        model_kwargs={"response_format": {"type": "json_object"}},
+    )
+
+
+@log_tool_call("groq_extract_memory")
+def _extract_memory_update(existing_memory: dict, message: str, reply: str) -> dict:
+    """
+    Runs a small, cheap Groq call after each turn to pull out durable facts
+    worth remembering (skill level, topics covered, preferences) — this is
+    what makes the agent's memory more than just transcript replay. Failures
+    here are non-fatal: memory is a nice-to-have, never blocks the chat reply.
+    """
+    try:
+        llm = _get_json_llm(temperature=0.0)
+        chain = MEMORY_EXTRACTION_PROMPT | llm | StrOutputParser()
+        raw = chain.invoke({"memory": json.dumps(existing_memory), "message": message, "reply": reply})
+        cleaned = raw.strip()
+        fence = re.search(r"```(?:json)?\s*(.*?)\s*```", cleaned, re.DOTALL)
+        if fence:
+            cleaned = fence.group(1)
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Memory extraction failed (non-fatal): %s", exc)
+        return {}
+
+
 def send_message(access_token: str, session_id: UUID | None, study_pack_id: UUID | None, message: str) -> ChatResponse:
     client = BackendClient(access_token)
 
@@ -89,20 +133,25 @@ def send_message(access_token: str, session_id: UUID | None, study_pack_id: UUID
         grounded = False
 
     history = _build_history(session)
+    memory = session.get("memory") or {}
 
-    if not settings.GEMINI_API_KEY:
-        raise RuntimeError("GEMINI_API_KEY is not configured. Set it in your .env file — see .env.example.")
-
-    llm = ChatGoogleGenerativeAI(
-        model=settings.GEMINI_MODEL,
-        google_api_key=settings.GEMINI_API_KEY,
-        temperature=settings.CHAT_TEMPERATURE,
-    )
+    llm = _get_llm(settings.CHAT_TEMPERATURE)
     chain = CHAT_PROMPT | llm | StrOutputParser()
-    reply = chain.invoke({"context": context, "history": history, "message": message})
+    reply = chain.invoke({
+        "context": context,
+        "memory": json.dumps(memory) if memory else "(none yet)",
+        "history": history,
+        "message": message,
+    })
 
     # Persist both turns back to the backend so chat history stays authoritative there.
     client.add_chat_message(session_id, "user", message)
     client.add_chat_message(session_id, "assistant", reply)
+
+    # Update durable session memory (persisted in Postgres via the backend,
+    # so it survives an AI service restart — not just kept in RAM).
+    memory_update = _extract_memory_update(memory, message, reply)
+    if memory_update:
+        client.update_session_memory(session_id, memory_update, merge=True)
 
     return ChatResponse(session_id=session_id, reply=reply, grounded=grounded, used_context_sections=used_sections)

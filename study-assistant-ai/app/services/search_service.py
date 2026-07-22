@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 from tavily import TavilyClient
 
 from app.core.config import settings
+from app.core.tool_logging import log_tool_call
 from app.schemas.ai_schemas import SourceOut
 
 logger = logging.getLogger("ai.search")
@@ -54,6 +55,10 @@ class SearchAgent:
         return self._client
 
     def search(self, topic: str, max_results: int | None = None) -> list[SourceOut]:
+        return self._search_logged(topic, max_results)
+
+    @log_tool_call("web_search")
+    def _search_logged(self, topic: str, max_results: int | None = None) -> list[SourceOut]:
         max_results = max_results or settings.TAVILY_MAX_RESULTS
 
         # Ask Tavily to bias toward our allowlist directly; we still filter

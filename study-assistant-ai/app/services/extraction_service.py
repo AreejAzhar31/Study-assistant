@@ -5,6 +5,8 @@ import httpx
 import trafilatura
 from bs4 import BeautifulSoup
 
+from app.core.tool_logging import log_tool_call
+
 logger = logging.getLogger("ai.extraction")
 
 _USER_AGENT = "Mozilla/5.0 (compatible; StudyAssistantBot/1.0; +educational-content-fetch)"
@@ -25,6 +27,7 @@ def _bs4_fallback(html: str) -> str:
     return _clean_text(text)
 
 
+@log_tool_call("fetch_and_extract")
 def fetch_and_extract(url: str, timeout: float = 15.0) -> str | None:
     """Downloads a page and returns clean, readable article text, or None on failure."""
     try:
