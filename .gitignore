@@ -1,3 +1,7 @@
 ﻿prompts/
 initial prompt.txt
 *.env
+study-assistant-OLD/
+study-assistant-backend-OLD/
+study-assistant-ai-OLD/
+study-assistant-app/
